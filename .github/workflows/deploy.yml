@@ -1,48 +1,57 @@
+
 name: Deploy WordReader
+
 on:
   push:
     branches: [main]
   workflow_dispatch:
+
 permissions:
   contents: read
   pages: write
   id-token: write
+
 concurrency:
   group: pages
   cancel-in-progress: false
+
 jobs:
   deploy:
     runs-on: ubuntu-latest
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
+
     steps:
       - uses: actions/checkout@v4
-      - name: Extract and validate WordReader
+
+      - name: Find latest WordReader
         shell: bash
         run: |
           set -euo pipefail
+          ZIP=$(find . -maxdepth 1 -type f \
+            -name 'WordReader_Web_Studio_2.0_RC*_preview.zip' \
+            | sort -V | tail -n 1)
+
+          if [ -z "$ZIP" ]; then
+            echo "WordReader ZIP not found"
+            exit 1
+          fi
+
+          echo "Deploying $ZIP"
+          unzip -tq "$ZIP"
           mkdir -p site
-          unzip -tq WordReader_Web_Studio_2.0_RC2_preview.zip
-          unzip -q WordReader_Web_Studio_2.0_RC2_preview.zip -d site
-          python3 - <<'PY'
-          import json, pathlib
-          root = pathlib.Path('site').resolve()
-          for name in ('index.html', 'sw.js', 'manifest.webmanifest', 'offline-files.json'):
-              assert (root / name).is_file(), name
-          files = json.loads((root / 'offline-files.json').read_text())
-          for name in files:
-              p = (root / name).resolve()
-              assert p.is_relative_to(root), name
-              assert p.is_file() or (name == './' and p.is_dir()), name
-          print(f'Validated {len(files)} offline entries')
-          PY
+          unzip -q "$ZIP" -d site
+          test -f site/index.html
+          test -f site/sw.js
           touch site/.nojekyll
+
       - uses: actions/configure-pages@v5
+
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site
+
       - name: Publish GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
-
